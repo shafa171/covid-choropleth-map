@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>COVID-19 US Choropleth Map</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;600&display=swap" rel="stylesheet"/>
+  <style>
+    :root {
+      --bg: #0a0e1a;
+      --surface: #111827;
+      --border: #1e2d45;
+      --accent: #38bdf8;
+      --text: #e2e8f0;
+      --muted: #64748b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'DM Sans', sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      padding: 1.5rem 2.5rem 1rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+    .logo {
+      font-family: 'Space Mono', monospace;
+      font-size: 1.1rem;
+      color: var(--accent);
+      letter-spacing: -0.02em;
+    }
+    .logo span { color: var(--muted); }
+    .view-switcher {
+      display: flex;
+      gap: 0.5rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px;
+    }
+    .view-btn {
+      padding: 0.45rem 1.2rem;
+      border-radius: 999px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: 'DM Sans', sans-serif;
+      font-size: 0.875rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      white-space: nowrap;
+    }
+    .view-btn:hover { color: var(--text); }
+    .view-btn.active { background: var(--accent); color: #0a0e1a; }
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 280px;
+      gap: 0;
+    }
+    #map-container {
+      position: relative;
+      padding: 1.5rem;
+    }
+    #map-title {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.75rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 1rem;
+    }
+    svg#map { width: 100%; height: auto; display: block; }
+    .state {
+      stroke: #1e2d45;
+      stroke-width: 0.5;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    .state:hover { opacity: 0.8; stroke: var(--accent); stroke-width: 1.5; }
+    #tooltip {
+      position: fixed;
+      pointer-events: none;
+      background: #0d1526ee;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.75rem 1rem;
+      font-size: 0.82rem;
+      min-width: 180px;
+      display: none;
+      z-index: 100;
+      backdrop-filter: blur(8px);
+    }
+    #tooltip .tt-state {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.72rem;
+      color: var(--accent);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 0.4rem;
+    }
+    #tooltip .tt-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 1.5rem;
+      color: var(--text);
+      margin-top: 0.25rem;
+    }
+    #tooltip .tt-label { color: var(--muted); }
+    #sidebar {
+      border-left: 1px solid var(--border);
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+    .legend-title {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.7rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 0.6rem;
+    }
+    #legend-bar { height: 12px; border-radius: 6px; margin-bottom: 0.3rem; }
+    .legend-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+    }
+    .stat-card h4 {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.65rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 0.35rem;
+    }
+    .stat-card .stat-value {
+      font-size: 1.4rem;
+      font-weight: 600;
+      color: var(--accent);
+      font-family: 'Space Mono', monospace;
+    }
+    .stat-card .stat-label { font-size: 0.75rem; color: var(--muted); margin-top: 0.15rem; }
+    .source-note {
+      font-size: 0.68rem;
+      color: var(--muted);
+      line-height: 1.5;
+      margin-top: auto;
+    }
+    #loading {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Space Mono', monospace;
+      font-size: 0.8rem;
+      color: var(--muted);
+      letter-spacing: 0.08em;
+    }
+  </style>
+</head>
+<body>
+<header>
+  <div class="logo">COVID<span>·</span>19 <span>// US Dashboard</span></div>
+  <div class="view-switcher">
+    <button class="view-btn active" data-view="cases">Cases</button>
+    <button class="view-btn" data-view="deaths">Deaths</button>
+    <button class="view-btn" data-view="vaccination">% Vaccinated</button>
+  </div>
+</header>
+<main>
+  <div id="map-container">
+    <div id="map-title">United States — Cumulative COVID-19 Cases</div>
+    <div id="loading">Loading map data...</div>
+    <svg id="map" viewBox="0 0 960 600"></svg>
+  </div>
+  <div id="sidebar">
+    <div>
+      <div class="legend-title">Color Scale</div>
+      <div id="legend-bar"></div>
+      <div class="legend-labels">
+        <span id="legend-min">Low</span>
+        <span id="legend-max">High</span>
+      </div>
+    </div>
+    <div class="stat-card">
+      <h4>Total Cases</h4>
+      <div class="stat-value" id="stat-cases">—</div>
+      <div class="stat-label">Across all states</div>
+    </div>
+    <div class="stat-card">
+      <h4>Total Deaths</h4>
+      <div class="stat-value" id="stat-deaths">—</div>
+      <div class="stat-label">Across all states</div>
+    </div>
+    <div class="stat-card">
+      <h4>Avg. Vaccination</h4>
+      <div class="stat-value" id="stat-vacc">—</div>
+      <div class="stat-label">Fully vaccinated</div>
+    </div>
+    <div class="source-note">
+      Data: USAFacts / CDC (approximate cumulative totals).<br>
+      Vaccination = % of population fully vaccinated.<br>
+      Built with D3.js v7 + TopoJSON.
+    </div>
+  </div>
+</main>
+<div id="tooltip">
+  <div class="tt-state" id="tt-state">—</div>
+  <div class="tt-row"><span class="tt-label">Cases</span><span id="tt-cases">—</span></div>
+  <div class="tt-row"><span class="tt-label">Deaths</span><span id="tt-deaths">—</span></div>
+  <div class="tt-row"><span class="tt-label">% Vaccinated</span><span id="tt-vacc">—</span></div>
+</div>
+<script>
+const covidData = {
+  "Alabama":{"cases":1600000,"deaths":22000,"vacc":44},
+  "Alaska":{"cases":280000,"deaths":1400,"vacc":52},
+  "Arizona":{"cases":2400000,"deaths":33000,"vacc":52},
+  "Arkansas":{"cases":930000,"deaths":13000,"vacc":46},
+  "California":{"cases":11800000,"deaths":104000,"vacc":70},
+  "Colorado":{"cases":1800000,"deaths":14000,"vacc":65},
+  "Connecticut":{"cases":1050000,"deaths":12000,"vacc":76},
+  "Delaware":{"cases":290000,"deaths":3300,"vacc":65},
+  "Florida":{"cases":7400000,"deaths":88000,"vacc":57},
+  "Georgia":{"cases":3100000,"deaths":40000,"vacc":50},
+  "Hawaii":{"cases":370000,"deaths":1500,"vacc":75},
+  "Idaho":{"cases":620000,"deaths":6000,"vacc":43},
+  "Illinois":{"cases":4000000,"deaths":44000,"vacc":62},
+  "Indiana":{"cases":2000000,"deaths":25000,"vacc":51},
+  "Iowa":{"cases":1050000,"deaths":11000,"vacc":55},
+  "Kansas":{"cases":830000,"deaths":9800,"vacc":52},
+  "Kentucky":{"cases":1500000,"deaths":17000,"vacc":52},
+  "Louisiana":{"cases":1400000,"deaths":18000,"vacc":47},
+  "Maine":{"cases":310000,"deaths":2600,"vacc":72},
+  "Maryland":{"cases":1400000,"deaths":16000,"vacc":69},
+  "Massachusetts":{"cases":2200000,"deaths":24000,"vacc":76},
+  "Michigan":{"cases":2900000,"deaths":36000,"vacc":58},
+  "Minnesota":{"cases":1700000,"deaths":14000,"vacc":62},
+  "Mississippi":{"cases":930000,"deaths":14000,"vacc":43},
+  "Missouri":{"cases":1900000,"deaths":24000,"vacc":51},
+  "Montana":{"cases":360000,"deaths":3700,"vacc":51},
+  "Nebraska":{"cases":590000,"deaths":5600,"vacc":57},
+  "Nevada":{"cases":1000000,"deaths":11000,"vacc":57},
+  "New Hampshire":{"cases":370000,"deaths":2800,"vacc":65},
+  "New Jersey":{"cases":3000000,"deaths":38000,"vacc":71},
+  "New Mexico":{"cases":600000,"deaths":8500,"vacc":62},
+  "New York":{"cases":6200000,"deaths":79000,"vacc":72},
+  "North Carolina":{"cases":3300000,"deaths":29000,"vacc":55},
+  "North Dakota":{"cases":270000,"deaths":2600,"vacc":47},
+  "Ohio":{"cases":3600000,"deaths":42000,"vacc":55},
+  "Oklahoma":{"cases":1200000,"deaths":16000,"vacc":48},
+  "Oregon":{"cases":900000,"deaths":8800,"vacc":66},
+  "Pennsylvania":{"cases":3900000,"deaths":50000,"vacc":65},
+  "Rhode Island":{"cases":400000,"deaths":4000,"vacc":74},
+  "South Carolina":{"cases":1600000,"deaths":19000,"vacc":50},
+  "South Dakota":{"cases":310000,"deaths":3100,"vacc":52},
+  "Tennessee":{"cases":2400000,"deaths":28000,"vacc":48},
+  "Texas":{"cases":8800000,"deaths":96000,"vacc":54},
+  "Utah":{"cases":1100000,"deaths":5200,"vacc":55},
+  "Vermont":{"cases":160000,"deaths":800,"vacc":77},
+  "Virginia":{"cases":2400000,"deaths":24000,"vacc":65},
+  "Washington":{"cases":1900000,"deaths":16000,"vacc":67},
+  "West Virginia":{"cases":560000,"deaths":8200,"vacc":47},
+  "Wisconsin":{"cases":1900000,"deaths":18000,"vacc":59},
+  "Wyoming":{"cases":170000,"deaths":2000,"vacc":43},
+  "District of Columbia":{"cases":100000,"deaths":1500,"vacc":76}
+};
+
+const fmt = d3.format(",");
+const fmtK = v => v >= 1e6 ? (v/1e6).toFixed(1)+"M" : v >= 1e3 ? (v/1e3).toFixed(0)+"K" : v;
+
+const allStates = Object.values(covidData);
+document.getElementById("stat-cases").textContent = fmtK(d3.sum(allStates, d => d.cases));
+document.getElementById("stat-deaths").textContent = fmtK(d3.sum(allStates, d => d.deaths));
+document.getElementById("stat-vacc").textContent = d3.mean(allStates, d => d.vacc).toFixed(1) + "%";
+
+let currentView = "cases";
+
+const colorConfigs = {
+  cases:      { range: ["#fef3c7","#78350f"], low: "Fewer Cases",      high: "More Cases",       label: "Cumulative COVID-19 Cases" },
+  deaths:     { range: ["#fce7f3","#831843"], low: "Fewer Deaths",     high: "More Deaths",      label: "Cumulative COVID-19 Deaths" },
+  vaccination:{ range: ["#d1fae5","#064e3b"], low: "Less Vaccinated",  high: "More Vaccinated",  label: "Vaccination Progress (% Fully Vaccinated)" }
+};
+
+const svg = d3.select("#map");
+const tooltip = document.getElementById("tooltip");
+const projection = d3.geoAlbersUsa().scale(1200).translate([487, 305]);
+const path = d3.geoPath().projection(projection);
+
+function getVal(d, view) {
+  const s = covidData[d.properties.name];
+  if (!s) return null;
+  return view === "cases" ? s.cases : view === "deaths" ? s.deaths : s.vacc;
+}
+
+function updateMap(view) {
+  const cfg = colorConfigs[view];
+  const vals = Object.values(covidData).map(d =>
+    view === "cases" ? d.cases : view === "deaths" ? d.deaths : d.vacc
+  );
+  const colorScale = d3.scaleSequential(d3.interpolateRgb(cfg.range[0], cfg.range[1]))
+    .domain([d3.min(vals), d3.max(vals)]);
+
+  svg.selectAll(".state")
+    .transition().duration(500)
+    .attr("fill", d => {
+      const v = getVal(d, view);
+      return v != null ? colorScale(v) : "#1e2d45";
+    });
+
+  document.getElementById("legend-bar").style.background =
+    `linear-gradient(to right, ${cfg.range[0]}, ${cfg.range[1]})`;
+  document.getElementById("legend-min").textContent = cfg.low;
+  document.getElementById("legend-max").textContent = cfg.high;
+  document.getElementById("map-title").textContent = "United States — " + cfg.label;
+}
+
+const nameMap = {
+  "01":"Alabama","02":"Alaska","04":"Arizona","05":"Arkansas","06":"California",
+  "08":"Colorado","09":"Connecticut","10":"Delaware","11":"District of Columbia",
+  "12":"Florida","13":"Georgia","15":"Hawaii","16":"Idaho","17":"Illinois",
+  "18":"Indiana","19":"Iowa","20":"Kansas","21":"Kentucky","22":"Louisiana",
+  "23":"Maine","24":"Maryland","25":"Massachusetts","26":"Michigan","27":"Minnesota",
+  "28":"Mississippi","29":"Missouri","30":"Montana","31":"Nebraska","32":"Nevada",
+  "33":"New Hampshire","34":"New Jersey","35":"New Mexico","36":"New York",
+  "37":"North Carolina","38":"North Dakota","39":"Ohio","40":"Oklahoma","41":"Oregon",
+  "42":"Pennsylvania","44":"Rhode Island","45":"South Carolina","46":"South Dakota",
+  "47":"Tennessee","48":"Texas","49":"Utah","50":"Vermont","51":"Virginia",
+  "53":"Washington","54":"West Virginia","55":"Wisconsin","56":"Wyoming"
+};
+
+d3.json("https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json").then(us => {
+  document.getElementById("loading").style.display = "none";
+  const states = topojson.feature(us, us.objects.states);
+  states.features.forEach(f => { f.properties.name = nameMap[f.id] || ""; });
+
+  const vals = Object.values(covidData).map(d => d.cases);
+  const colorScale = d3.scaleSequential(d3.interpolateRgb("#fef3c7","#78350f"))
+    .domain([d3.min(vals), d3.max(vals)]);
+
+  // Initial legend
+  document.getElementById("legend-bar").style.background = "linear-gradient(to right, #fef3c7, #78350f)";
+  document.getElementById("legend-min").textContent = "Fewer Cases";
+  document.getElementById("legend-max").textContent = "More Cases";
+
+  svg.selectAll(".state")
+    .data(states.features)
+    .join("path")
+    .attr("class","state")
+    .attr("d", path)
+    .attr("fill", d => {
+      const v = getVal(d, "cases");
+      return v != null ? colorScale(v) : "#1e2d45";
+    })
+    .on("mousemove", (event, d) => {
+      const s = covidData[d.properties.name];
+      document.getElementById("tt-state").textContent = d.properties.name || "Unknown";
+      document.getElementById("tt-cases").textContent = s ? fmt(s.cases) : "N/A";
+      document.getElementById("tt-deaths").textContent = s ? fmt(s.deaths) : "N/A";
+      document.getElementById("tt-vacc").textContent = s ? s.vacc + "%" : "N/A";
+      tooltip.style.display = "block";
+      tooltip.style.left = (event.clientX + 14) + "px";
+      tooltip.style.top  = (event.clientY - 10) + "px";
+    })
+    .on("mouseleave", () => { tooltip.style.display = "none"; });
+
+}).catch(err => {
+  document.getElementById("loading").textContent = "Error: " + err.message;
+});
+
+document.querySelectorAll(".view-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".view-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    currentView = btn.dataset.view;
+    updateMap(currentView);
+  });
+});
+</script>
+</body>
+</html>
